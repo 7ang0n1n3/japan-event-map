@@ -1,0 +1,255 @@
+/* Japan Events Map — live data sources.
+ * Every source returns normalised events:
+ *   { id, type, time(ms), lat, lon, title, place, severity(1-5), source, url, desc,
+ *     mag?, depth?, intensity?, pref?, group?, ended? }
+ * Browsers fetch these directly when online. Sources that block cross-origin requests
+ * are covered by tools/ingest.py, which writes data/events.js for offline use.
+ */
+(function () {
+  'use strict';
+  const BBOX = { minLat: 18, maxLat: 48, minLon: 120, maxLon: 156 };
+  const inBox = (lat, lon) => lat >= BBOX.minLat && lat <= BBOX.maxLat && lon >= BBOX.minLon && lon <= BBOX.maxLon;
+  const PREFS = window.JAPAN_PREFS || [];
+  const PREF_BY_ID = new Map(PREFS.map((p) => [p.id, p]));
+
+  // "2026/12/06 12:30:00(.123)" (JST, no zone) -> epoch ms
+  const jst = (s) => new Date(String(s).trim().replace(/\//g, '-').replace(' ', 'T') + '+09:00').getTime();
+
+  async function getJSON(url, timeout = 15000) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), timeout);
+    try {
+      const r = await fetch(url, { signal: ctl.signal, cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.json();
+    } catch (e) {
+      if (e.name === 'AbortError') throw new Error('timeout');
+      if (e instanceof TypeError) throw new Error('blocked / unreachable');
+      throw e;
+    } finally { clearTimeout(t); }
+  }
+
+  /* ---------- shared helpers (mirrored in tools/ingest.py) ---------- */
+  const SHINDO = { 10: '1', 20: '2', 30: '3', 40: '4', 45: '5-', 50: '5+', 55: '6-', 60: '6+', 70: '7' };
+  function quakeSeverity(mag, shindo) {
+    let s = 1;
+    if (mag != null) s = mag < 4 ? 1 : mag < 5 ? 2 : mag < 6 ? 3 : mag < 7 ? 4 : 5;
+    if (shindo) {
+      const v = { '1': 1, '2': 1, '3': 2, '4': 3, '5-': 4, '5+': 4, '6-': 5, '6+': 5, '7': 5 }[shindo] || 1;
+      s = Math.max(s, v);
+    }
+    return s;
+  }
+
+  // Tsunami forecast areas that are islands / bays get their own coordinates.
+  const SPECIAL_PLACES = [
+    ['伊豆諸島', 34.05, 139.45, 13], ['小笠原', 27.1, 142.2, 13], ['東京湾', 35.5, 139.85, 13],
+    ['相模湾', 35.2, 139.4, 14], ['伊勢・三河湾', 34.75, 136.85, 23], ['淡路島', 34.3, 134.8, 28],
+    ['種子島', 30.5, 130.8, 46], ['奄美', 28.3, 129.5, 46], ['トカラ', 29.5, 129.7, 46],
+    ['沖縄本島', 26.4, 127.85, 47], ['大東島', 25.85, 131.25, 47], ['宮古島', 24.6, 125.2, 47], ['八重山', 24.4, 124.15, 47],
+    ['有明', 32.9, 130.35, 43], ['八代海', 32.5, 130.5, 43], ['陸奥湾', 41.0, 140.9, 2], ['佐渡', 38.0, 138.4, 15],
+    ['隠岐', 36.2, 133.3, 32], ['壱岐', 33.8, 129.7, 42], ['対馬', 34.4, 129.3, 42], ['五島', 32.8, 128.8, 42],
+  ];
+  function placeLookup(name) {
+    if (!name) return null;
+    for (const [key, lat, lon, pref] of SPECIAL_PLACES) if (name.includes(key)) return { lat, lon, pref };
+    for (const p of PREFS) {
+      const base = p.ja === '北海道' ? '北海道' : p.ja.replace(/[都府県]$/, '');
+      if (name.startsWith(base)) return { lat: p.c[1], lon: p.c[0], pref: p.id };
+    }
+    return null;
+  }
+  const prefCentre = (id) => { const p = PREF_BY_ID.get(id); return p ? { lat: p.c[1], lon: p.c[0] } : null; };
+
+  // JMA warning codes. Level: 1 advisory, 3 warning, 5 emergency warning.
+  const JMA_WARN = {
+    '02': ['暴風雪警報', 'Blizzard warning', 3], '03': ['大雨警報', 'Heavy rain warning', 3], '04': ['洪水警報', 'Flood warning', 3],
+    '05': ['暴風警報', 'Storm warning', 3], '06': ['大雪警報', 'Heavy snow warning', 3], '07': ['波浪警報', 'High wave warning', 3],
+    '08': ['高潮警報', 'Storm surge warning', 3], '10': ['大雨注意報', 'Heavy rain advisory', 1], '12': ['大雪注意報', 'Heavy snow advisory', 1],
+    '13': ['風雪注意報', 'Wind & snow advisory', 1], '14': ['雷注意報', 'Thunder advisory', 1], '15': ['強風注意報', 'Strong wind advisory', 1],
+    '16': ['波浪注意報', 'High wave advisory', 1], '17': ['融雪注意報', 'Snowmelt advisory', 1], '18': ['洪水注意報', 'Flood advisory', 1],
+    '19': ['高潮注意報', 'Storm surge advisory', 1], '20': ['濃霧注意報', 'Dense fog advisory', 1], '21': ['乾燥注意報', 'Dry air advisory', 1],
+    '22': ['なだれ注意報', 'Avalanche advisory', 1], '23': ['低温注意報', 'Low temperature advisory', 1], '24': ['霜注意報', 'Frost advisory', 1],
+    '25': ['着氷注意報', 'Icing advisory', 1], '26': ['着雪注意報', 'Snow accretion advisory', 1], '27': ['その他の注意報', 'Other advisory', 1],
+    '32': ['暴風雪特別警報', 'Blizzard EMERGENCY', 5], '33': ['大雨特別警報', 'Heavy rain EMERGENCY', 5], '35': ['暴風特別警報', 'Storm EMERGENCY', 5],
+    '36': ['大雪特別警報', 'Heavy snow EMERGENCY', 5], '37': ['波浪特別警報', 'High wave EMERGENCY', 5], '38': ['高潮特別警報', 'Storm surge EMERGENCY', 5],
+  };
+
+  /* ---------------- Sources ---------------- */
+  const sources = [
+    {
+      id: 'p2p-quake', name: 'JMA earthquakes (P2PQuake)', types: ['earthquake'],
+      async fetch() {
+        const d = await getJSON('https://api.p2pquake.net/v2/history?codes=551&limit=100');
+        const out = [], seen = new Set();
+        for (const r of d) { // newest report first
+          const e = r.earthquake; if (!e || !e.hypocenter) continue;
+          const h = e.hypocenter;
+          if (!(h.latitude > -90 && h.longitude > -180)) continue;
+          const key = e.time + '|' + h.name; if (seen.has(key)) continue; seen.add(key);
+          const mag = h.magnitude >= 0 ? h.magnitude : null;
+          const depth = h.depth >= 0 ? h.depth : null;
+          const sc = SHINDO[e.maxScale] || null;
+          const ts = { None: '', Unknown: 'Tsunami: unknown', Checking: 'Tsunami: under assessment', NonEffective: 'Tsunami: slight sea-level change possible', Watch: 'Tsunami ADVISORY issued', Warning: 'Tsunami WARNING issued' }[e.domesticTsunami] || '';
+          out.push({
+            id: 'jma-eq-' + e.time.replace(/\D/g, '').slice(0, 14) + '-' + Math.round(h.latitude * 10) + Math.round(h.longitude * 10),
+            type: 'earthquake', time: jst(e.time), lat: h.latitude, lon: h.longitude,
+            title: (mag != null ? 'M' + mag.toFixed(1) + ' · ' : '') + (h.name || 'Earthquake'),
+            place: h.name || '', mag, depth, intensity: sc,
+            severity: quakeSeverity(mag, sc), source: 'JMA via P2PQuake',
+            url: 'https://www.jma.go.jp/bosai/map.html#contents=earthquake_map',
+            desc: [sc ? `Max seismic intensity (shindo) ${sc}` : '', depth != null ? `Depth ${depth} km` : '', ts].filter(Boolean).join('\n'),
+          });
+        }
+        return out;
+      },
+    },
+    {
+      id: 'usgs', name: 'USGS earthquakes (M2.5+)', types: ['earthquake'],
+      async fetch() {
+        const start = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 19);
+        const url = `https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&starttime=${start}` +
+          `&minlatitude=${BBOX.minLat}&maxlatitude=${BBOX.maxLat}&minlongitude=${BBOX.minLon}&maxlongitude=${BBOX.maxLon}&minmagnitude=2.5&orderby=time&limit=1000`;
+        const d = await getJSON(url);
+        return d.features.map((f) => {
+          const p = f.properties, [lon, lat, depth] = f.geometry.coordinates;
+          return {
+            id: 'usgs-' + f.id, type: 'earthquake', time: p.time, lat, lon,
+            title: 'M' + (p.mag != null ? p.mag.toFixed(1) : '?') + ' · ' + (p.place || 'Earthquake'),
+            place: p.place || '', mag: p.mag, depth: depth != null ? Math.round(depth) : null,
+            severity: quakeSeverity(p.mag, null), source: 'USGS', url: p.url,
+            desc: [p.tsunami ? 'Tsunami flag set by USGS' : '', p.alert ? 'PAGER alert: ' + p.alert : ''].filter(Boolean).join('\n'),
+          };
+        });
+      },
+    },
+    {
+      id: 'p2p-tsunami', name: 'JMA tsunami (P2PQuake)', types: ['tsunami'],
+      async fetch() {
+        const d = await getJSON('https://api.p2pquake.net/v2/history?codes=552&limit=20');
+        const out = [], seen = new Set();
+        const G = { MajorWarning: ['大津波警報', 'Major tsunami warning', 5], Warning: ['津波警報', 'Tsunami warning', 4], Watch: ['津波注意報', 'Tsunami advisory', 2], Unknown: ['津波情報', 'Tsunami info', 1] };
+        for (const r of d) {
+          if (r.cancelled || !r.areas) continue;
+          const t = jst(r.issue && r.issue.time ? r.issue.time : r.time);
+          for (const a of r.areas) {
+            if (seen.has(a.name)) continue; seen.add(a.name); // newest bulletin per area wins
+            const loc = placeLookup(a.name); if (!loc) continue;
+            const g = G[a.grade] || G.Unknown;
+            const hgt = a.maxHeight && a.maxHeight.description ? `Expected height: ${a.maxHeight.description}` : '';
+            const arr = a.firstHeight && a.firstHeight.arrivalTime ? `First wave: ${a.firstHeight.arrivalTime}` : (a.immediate ? 'Arrival imminent' : '');
+            out.push({
+              id: 'jma-ts-' + a.name + '-' + t, group: 'ts:' + a.name, type: 'tsunami', time: t,
+              lat: loc.lat, lon: loc.lon, pref: loc.pref,
+              title: `${g[1]} · ${a.name}`, place: a.name, severity: g[2], source: 'JMA via P2PQuake',
+              url: 'https://www.jma.go.jp/bosai/map.html#contents=tsunami', desc: [g[0], hgt, arr].filter(Boolean).join('\n'),
+            });
+          }
+        }
+        return out;
+      },
+    },
+    {
+      id: 'jma-warn', name: 'JMA weather warnings', types: ['weather'],
+      // Often blocked by CORS in browsers; tools/ingest.py fetches it server-side.
+      async fetch() {
+        const d = await getJSON('https://www.jma.go.jp/bosai/warning/data/warning/map.json');
+        return parseJmaWarnings(d);
+      },
+    },
+    {
+      id: 'open-meteo', name: 'Severe conditions (Open-Meteo model)', types: ['weather'],
+      async fetch() {
+        const lats = PREFS.map((p) => p.c[1]).join(','), lons = PREFS.map((p) => p.c[0]).join(',');
+        const d = await getJSON(`https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lons}` +
+          '&current=temperature_2m,precipitation,snowfall,wind_gusts_10m,weather_code&wind_speed_unit=ms&timezone=GMT');
+        return parseOpenMeteo(Array.isArray(d) ? d : [d]);
+      },
+    },
+    {
+      id: 'gdacs', name: 'GDACS disasters (typhoon, volcano, flood)', types: ['typhoon', 'volcano', 'event'],
+      async fetch() {
+        const from = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+        const d = await getJSON(`https://www.gdacs.org/gdacsapi/api/events/geteventlist/SEARCH?eventlist=TC;VO;FL;WF;DR&fromDate=${from}`);
+        return parseGdacs(d);
+      },
+    },
+  ];
+
+  function parseJmaWarnings(d) {
+    const byPref = new Map();
+    for (const office of d) {
+      const t = Date.parse(office.reportDatetime);
+      for (const at of office.areaTypes || []) for (const area of at.areas || []) {
+        const pref = parseInt(String(area.code).slice(0, 2), 10);
+        if (!PREF_BY_ID.has(pref)) continue;
+        const rec = byPref.get(pref) || { t: 0, codes: new Set() };
+        rec.t = Math.max(rec.t, t || 0);
+        for (const w of area.warnings || []) if (w.code && w.status && !/解除|発表警報・注意報はなし/.test(w.status)) rec.codes.add(w.code);
+        byPref.set(pref, rec);
+      }
+    }
+    const out = [];
+    for (const [pref, rec] of byPref) {
+      const items = [...rec.codes].map((c) => JMA_WARN[c] || [`警報等 ${c}`, `Warning code ${c}`, 2]);
+      const level = items.reduce((m, i) => Math.max(m, i[2]), 0);
+      const p = PREF_BY_ID.get(pref);
+      const base = { group: 'wx:jma:' + pref, type: 'weather', lat: p.c[1], lon: p.c[0], pref, source: 'JMA', url: 'https://www.jma.go.jp/bosai/warning/' };
+      if (level < 3) { // advisories only (or nothing): mark any active warning for this prefecture as lifted
+        out.push(Object.assign({ id: 'jma-wx-' + pref + '-clear', ended: true, _clear: true, time: rec.t }, base));
+        continue;
+      }
+      items.sort((a, b) => b[2] - a[2]);
+      const warns = items.filter((i) => i[2] >= 3);
+      out.push(Object.assign({
+        id: 'jma-wx-' + pref + '-' + [...rec.codes].sort().join(''), time: rec.t,
+        title: `${warns[0][1]}${warns.length > 1 ? ` +${warns.length - 1}` : ''} · ${p.en}`, place: `${p.en} ${p.ja}`,
+        severity: level >= 5 ? 5 : warns.length > 2 ? 4 : 3,
+        desc: items.map((i) => `${i[0]}  ${i[1]}`).join('\n'),
+      }, base));
+    }
+    return out;
+  }
+
+  function parseOpenMeteo(arr) {
+    const out = [];
+    arr.forEach((loc, i) => {
+      const p = PREFS[i]; const c = loc && loc.current; if (!p || !c) return;
+      const t = Date.parse(c.time + 'Z');
+      const hour = c.time.slice(0, 13);
+      const add = (kind, title, sev, desc) => out.push({
+        id: `om-${p.id}-${kind}-${hour}`, group: `wx:om:${p.id}:${kind}`, type: 'weather', time: t,
+        lat: p.c[1], lon: p.c[0], pref: p.id, title: `${title} · ${p.en}`, place: `${p.en} ${p.ja}`, severity: sev,
+        source: 'Open-Meteo (model)', url: 'https://open-meteo.com/', desc,
+      });
+      if (c.precipitation >= 10) add('rain', 'Heavy rain', c.precipitation >= 30 ? 4 : c.precipitation >= 20 ? 3 : 2, `Precipitation ${c.precipitation} mm (model, current interval)`);
+      if (c.wind_gusts_10m >= 20) add('wind', 'Strong gusts', c.wind_gusts_10m >= 30 ? 4 : 3, `Wind gusts ${c.wind_gusts_10m} m/s`);
+      if (c.snowfall >= 2) add('snow', 'Heavy snow', c.snowfall >= 5 ? 3 : 2, `Snowfall ${c.snowfall} cm`);
+      if (c.weather_code >= 95) add('storm', 'Thunderstorm', c.weather_code >= 96 ? 3 : 2, `WMO weather code ${c.weather_code}`);
+      if (c.temperature_2m >= 35) add('heat', 'Extreme heat', c.temperature_2m >= 38 ? 4 : 3, `Temperature ${c.temperature_2m} °C`);
+    });
+    return out;
+  }
+
+  function parseGdacs(d) {
+    const TYPE = { TC: 'typhoon', VO: 'volcano', FL: 'event', WF: 'event', DR: 'event' };
+    const LABEL = { TC: 'Tropical cyclone', VO: 'Volcanic activity', FL: 'Flood', WF: 'Wildfire', DR: 'Drought' };
+    const SEV = { Green: 2, Orange: 4, Red: 5 };
+    const out = [];
+    for (const f of (d && d.features) || []) {
+      const p = f.properties || {}; const g = f.geometry; if (!g || g.type !== 'Point') continue;
+      const [lon, lat] = g.coordinates; if (!inBox(lat, lon)) continue;
+      const type = TYPE[p.eventtype]; if (!type) continue;
+      out.push({
+        id: `gdacs-${p.eventtype}-${p.eventid}-${p.episodeid || 0}`, group: `gdacs:${p.eventtype}:${p.eventid}`,
+        type, time: Date.parse(p.todate || p.fromdate), lat, lon,
+        title: `${LABEL[p.eventtype]} · ${p.name || p.eventname || p.country || ''}`.trim(), place: p.country || '',
+        severity: SEV[p.alertlevel] || 2, source: 'GDACS',
+        url: (p.url && p.url.report) || 'https://www.gdacs.org/', desc: [p.description, p.alertlevel ? `Alert level: ${p.alertlevel}` : ''].filter(Boolean).join('\n'),
+      });
+    }
+    return out;
+  }
+
+  window.Sources = { list: sources, placeLookup, prefCentre, quakeSeverity, parseJmaWarnings, parseOpenMeteo, parseGdacs };
+})();

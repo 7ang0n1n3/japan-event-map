@@ -1,0 +1,10 @@
+{
+  "name": "Japan Events Map",
+  "short_name": "JP Events",
+  "description": "Earthquakes, weather warnings and major events on a map of Japan — works offline.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#080b12",
+  "theme_color": "#0a0e16",
+  "icons": [{ "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

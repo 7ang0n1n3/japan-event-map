@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Japan Events Map v1.0.0</title>
+<meta name="theme-color" content="#0a0e16">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css">
+<script>
+  // Apply the theme before first paint to avoid a flash.
+  (function () {
+    var t = localStorage.getItem('jem.theme');
+    if (!t) t = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', t);
+  })();
+</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-earthquake" viewBox="0 0 24 24"><path d="M2 12h3.5l2-5 3.5 11 3-9 2 3H22"/></symbol>
+    <symbol id="i-tsunami" viewBox="0 0 24 24"><path d="M2 16c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2"/><path d="M2 20c2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2 2.5 2 5 2"/><path d="M5 11c0-4 3-7 7-7 2.5 0 4 1.2 4 3-2.5-.6-4.5 1-4.5 4"/></symbol>
+    <symbol id="i-weather" viewBox="0 0 24 24"><path d="M7 15a4 4 0 0 1-.6-7.96A5.5 5.5 0 0 1 17 8.5a3.5 3.5 0 0 1 .5 6.5"/><path d="M8 18l-1 3M12 18l-1 3M16 18l-1 3"/></symbol>
+    <symbol id="i-typhoon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M12 4c-5 0-8 3.5-8 8 0 1.5.4 2.8 1 4"/><path d="M12 20c5 0 8-3.5 8-8 0-1.5-.4-2.8-1-4"/><path d="M12 4c3 0 5.5 1 7 2.5M12 20c-3 0-5.5-1-7-2.5"/></symbol>
+    <symbol id="i-volcano" viewBox="0 0 24 24"><path d="M3 20l5.5-9h7L21 20z"/><path d="M10 11l2 3 2-3"/><path d="M9 7c0-2 1.5-3 3-3s3 1 3 3M12 4V2"/></symbol>
+    <symbol id="i-event" viewBox="0 0 24 24"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.9-3.5M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.9 3.5M20 20v-4h-4"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 4h6M4 4v6M20 4h-6M20 4v6M4 20h6M4 20v-6M20 20h-6M20 20v-6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v12M7 11l5 5 5-5M4 16v4h16v-4"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  </defs>
+</svg>
+
+<div class="app" id="app">
+  <!-- ============ SIDEBAR ============ -->
+  <aside class="sidebar" id="sidebar">
+    <header class="brand">
+      <div class="logo" aria-hidden="true"><span></span></div>
+      <div class="brand-text">
+        <h1>Japan Events</h1>
+        <p>日本 リアルタイム イベントマップ</p>
+      </div>
+      <div class="brand-actions">
+        <button class="icon-btn" id="btn-refresh" title="Refresh live data (R)"><svg><use href="#i-refresh"/></svg></button>
+        <button class="icon-btn" id="btn-theme" title="Toggle theme (T)"><svg class="sun"><use href="#i-sun"/></svg><svg class="moon"><use href="#i-moon"/></svg></button>
+      </div>
+    </header>
+
+    <div class="status-bar">
+      <span class="net" id="net-status"><i></i><b>Online</b></span>
+      <span class="updated" id="last-updated">Never updated</span>
+    </div>
+
+    <section class="block">
+      <div class="block-head"><h2>Timeline</h2><span class="hint" id="range-label">Last 24 hours</span></div>
+      <div class="segmented" id="range" role="tablist">
+        <button data-range="1h">1h</button>
+        <button data-range="3h">3h</button>
+        <button data-range="6h">6h</button>
+        <button data-range="12h">12h</button>
+        <button data-range="24h">24h</button>
+        <button data-range="48h">48h</button>
+        <button data-range="72h">72h</button>
+        <button data-range="all">All</button>
+      </div>
+    </section>
+
+    <section class="block">
+      <div class="block-head"><h2>Event types</h2><button class="link" id="types-all">Show all</button></div>
+      <div class="types" id="types"></div>
+    </section>
+
+    <section class="block list-block">
+      <div class="block-head">
+        <h2>Events <span class="pill" id="list-count">0</span></h2>
+        <select id="sort" class="mini-select" title="Sort">
+          <option value="time">Newest</option>
+          <option value="severity">Severity</option>
+        </select>
+      </div>
+      <label class="search">
+        <svg><use href="#i-search"/></svg>
+        <input id="search" type="search" placeholder="Search place, title, source…" autocomplete="off">
+      </label>
+      <div class="list" id="list"></div>
+    </section>
+
+    <footer class="side-foot">
+      <div class="foot-actions">
+        <button class="btn" id="btn-add"><svg><use href="#i-pin"/></svg>Add event</button>
+        <button class="btn" id="btn-import"><svg><use href="#i-upload"/></svg>Import</button>
+        <button class="btn" id="btn-export"><svg><use href="#i-download"/></svg>Export</button>
+      </div>
+      <details class="sources">
+        <summary>Data sources <span id="src-summary"></span></summary>
+        <ul id="sources"></ul>
+        <div class="foot-actions small">
+          <button class="link" id="btn-demo">Load demo data</button>
+          <button class="link" id="btn-clear-demo">Remove demo data</button>
+          <button class="link danger" id="btn-clear">Clear all</button>
+        </div>
+      </details>
+      <input type="file" id="file" accept=".json,.geojson,.csv,application/json,text/csv" hidden multiple>
+    </footer>
+  </aside>
+
+  <!-- ============ MAP ============ -->
+  <main class="stage" id="stage">
+    <button class="icon-btn floating menu-btn" id="btn-menu" title="Toggle sidebar"><svg><use href="#i-menu"/></svg></button>
+
+    <svg id="map" class="map" role="img" aria-label="Map of Japan with events">
+      <defs>
+        <radialGradient id="sea-grad" cx="60%" cy="40%" r="80%">
+          <stop offset="0%" class="sea-a"/>
+          <stop offset="100%" class="sea-b"/>
+        </radialGradient>
+        <filter id="land-shadow" x="-10%" y="-10%" width="120%" height="120%">
+          <feDropShadow dx="0" dy="2" stdDeviation="3" class="shadow"/>
+        </filter>
+      </defs>
+      <rect class="sea" width="100%" height="100%" fill="url(#sea-grad)"/>
+      <g id="world">
+        <g id="graticule"></g>
+        <g id="countries"></g>
+        <g id="region-veil"></g>
+        <g id="land" filter="url(#land-shadow)"></g>
+        <g id="region-line"></g>
+      </g>
+      <g id="labels"></g>
+      <g id="markers"></g>
+    </svg>
+
+    <div class="map-controls">
+      <button class="icon-btn floating" id="zoom-in" title="Zoom in (+)"><svg><use href="#i-plus"/></svg></button>
+      <button class="icon-btn floating" id="zoom-out" title="Zoom out (−)"><svg><use href="#i-minus"/></svg></button>
+      <button class="icon-btn floating" id="zoom-reset" title="Japan view (0)"><svg><use href="#i-home"/></svg></button>
+      <button class="icon-btn floating" id="zoom-world" title="World view (W)"><svg><use href="#i-globe"/></svg></button>
+    </div>
+
+    <div class="stats glass" id="stats"></div>
+
+    <div class="add-hint glass" id="add-hint" hidden>
+      <svg><use href="#i-pin"/></svg> Click on the map to place the event · <kbd>Esc</kbd> to cancel
+    </div>
+
+    <aside class="detail glass" id="detail" hidden></aside>
+
+    <div class="tooltip" id="tooltip" hidden></div>
+
+    <section class="timeline glass" id="timeline">
+      <div class="tl-head">
+        <span class="tl-title">Activity</span>
+        <span class="tl-range" id="tl-range"></span>
+      </div>
+      <svg id="tl-svg" preserveAspectRatio="none"></svg>
+      <div class="tl-axis" id="tl-axis"></div>
+    </section>
+
+    <div class="toasts" id="toasts"></div>
+  </main>
+</div>
+
+<!-- ============ ADD EVENT DIALOG ============ -->
+<dialog id="dlg-add" class="dialog">
+  <form method="dialog" id="form-add">
+    <h3>Add event</h3>
+    <p class="muted" id="add-coords"></p>
+    <label>Title<input name="title" required maxlength="140" placeholder="e.g. Fireworks festival, road closure, power outage"></label>
+    <div class="row">
+      <label>Type<select name="type" id="add-type"></select></label>
+      <label>Severity<select name="severity">
+        <option value="1">1 · Info</option><option value="2">2 · Minor</option>
+        <option value="3" selected>3 · Moderate</option><option value="4">4 · Major</option>
+        <option value="5">5 · Extreme</option></select></label>
+    </div>
+    <label>Time<input name="time" type="datetime-local" required></label>
+    <label>Description<textarea name="desc" rows="3" maxlength="2000"></textarea></label>
+    <div class="dlg-actions">
+      <button class="btn ghost" value="cancel" formnovalidate>Cancel</button>
+      <button class="btn primary" value="ok">Save event</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="data/japan-geo.js"></script>
+<script src="data/world-geo.js"></script>
+<script src="data/region.js"></script>
+<script src="data/events.js"></script>
+<script src="js/map.js"></script>
+<script src="js/sources.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
