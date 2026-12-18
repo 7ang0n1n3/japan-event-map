@@ -1,9 +1,9 @@
 /* Service worker: caches the app shell so the map opens with no network.
  * Live API calls always go to the network; event data persists in localStorage. */
 const PREFIX = 'jem-shell-' + self.registration.scope + '-';
-const CACHE = PREFIX + '1.0.0';
+const CACHE = PREFIX + '1.0.1';
 const SHELL = ['./', 'index.html', 'css/style.css', 'js/map.js', 'js/sources.js', 'js/app.js',
-  'data/japan-geo.js', 'data/world-geo.js', 'data/region.js', 'data/events.js', 'manifest.webmanifest', 'icons/icon.svg'];
+  'data/japan-geo.js', 'data/world-geo.js', 'data/region.js', 'data/tsunami-areas.js', 'data/events.js', 'manifest.webmanifest', 'icons/icon.svg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

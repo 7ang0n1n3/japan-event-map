@@ -84,20 +84,14 @@ def quake_severity(mag, shindo):
     return s
 
 
-SPECIAL_PLACES = [
-    ("伊豆諸島", 34.05, 139.45, 13), ("小笠原", 27.1, 142.2, 13), ("東京湾", 35.5, 139.85, 13),
-    ("相模湾", 35.2, 139.4, 14), ("伊勢・三河湾", 34.75, 136.85, 23), ("淡路島", 34.3, 134.8, 28),
-    ("種子島", 30.5, 130.8, 46), ("奄美", 28.3, 129.5, 46), ("トカラ", 29.5, 129.7, 46),
-    ("沖縄本島", 26.4, 127.85, 47), ("大東島", 25.85, 131.25, 47), ("宮古島", 24.6, 125.2, 47), ("八重山", 24.4, 124.15, 47),
-    ("有明", 32.9, 130.35, 43), ("八代海", 32.5, 130.5, 43), ("陸奥湾", 41.0, 140.9, 2), ("佐渡", 38.0, 138.4, 15),
-    ("隠岐", 36.2, 133.3, 32), ("壱岐", 33.8, 129.7, 42), ("対馬", 34.4, 129.3, 42), ("五島", 32.8, 128.8, 42),
-]
+# JMA tsunami forecast areas -> coastal point (data/tsunami-areas.js, shared with js/sources.js).
+TSUNAMI_AREAS = load_js_assign(ROOT / "data" / "tsunami-areas.js", "JAPAN_TSUNAMI_AREAS") or {}
 
 
 def place_lookup(name):
-    for key, lat, lon, pref in SPECIAL_PLACES:
-        if key in name:
-            return lat, lon, pref
+    if name in TSUNAMI_AREAS:
+        return tuple(TSUNAMI_AREAS[name])
+    # Fallback for a name missing from the table: centre of the prefecture it starts with.
     for p in PREFS:
         base = p["ja"] if p["ja"] == "北海道" else re.sub(r"[都府県]$", "", p["ja"])
         if name.startswith(base):
@@ -168,30 +162,45 @@ def src_usgs():
     return out
 
 
+TSUNAMI_GRADE = {"MajorWarning": ("大津波警報", "Major tsunami warning", 5), "Warning": ("津波警報", "Tsunami warning", 4),
+                 "Watch": ("津波注意報", "Tsunami advisory", 2), "Unknown": ("津波情報", "Tsunami info", 1)}
+
+
 def src_p2p_tsunami():
-    G = {"MajorWarning": ("大津波警報", "Major tsunami warning", 5), "Warning": ("津波警報", "Tsunami warning", 4),
-         "Watch": ("津波注意報", "Tsunami advisory", 2), "Unknown": ("津波情報", "Tsunami info", 1)}
-    out, seen = [], set()
-    for r in get_json("https://api.p2pquake.net/v2/history?codes=552&limit=20"):
-        if r.get("cancelled") or not r.get("areas"):
+    # /v2/jma/tsunami keeps past bulletins; /v2/history only holds the last few days.
+    return parse_tsunami(get_json("https://api.p2pquake.net/v2/jma/tsunami?limit=10"))
+
+
+def parse_tsunami(d):
+    """Each JMA bulletin lists every area under a warning or advisory at that moment, and a
+    cancelled bulletin (no areas) lifts them all. So only the newest bulletin counts: its
+    areas become events, and every other area is marked as lifted (mirrors js/sources.js)."""
+    def issued(r):
+        return jst((r.get("issue") or {}).get("time") or r["time"])
+    if not d:
+        return []  # no bulletins at all: nothing to go on, change nothing
+    latest = max(d, key=issued)
+    out, active = [], set()
+    t = issued(latest)
+    for a in [] if latest.get("cancelled") else latest.get("areas") or []:
+        if a["name"] in active:
             continue
-        t = jst((r.get("issue") or {}).get("time") or r["time"])
-        for a in r["areas"]:
-            if a["name"] in seen:
-                continue
-            seen.add(a["name"])
-            loc = place_lookup(a["name"])
-            if not loc:
-                continue
-            g = G.get(a.get("grade"), G["Unknown"])
-            mh = (a.get("maxHeight") or {}).get("description")
-            fa = (a.get("firstHeight") or {}).get("arrivalTime")
-            out.append(dict(
-                id=f"jma-ts-{a['name']}-{t}", group="ts:" + a["name"], type="tsunami", time=t,
-                lat=loc[0], lon=loc[1], pref=loc[2], title=f"{g[1]} · {a['name']}", place=a["name"],
-                severity=g[2], source="JMA via P2PQuake", url="https://www.jma.go.jp/bosai/map.html#contents=tsunami",
-                desc="\n".join(x for x in [g[0], f"Expected height: {mh}" if mh else "",
-                                             f"First wave: {fa}" if fa else ("Arrival imminent" if a.get("immediate") else "")] if x)))
+        loc = place_lookup(a["name"])
+        if not loc:
+            print(f"    tsunami area has no location: {a['name']}")
+            continue
+        active.add(a["name"])
+        g = TSUNAMI_GRADE.get(a.get("grade"), TSUNAMI_GRADE["Unknown"])
+        mh = (a.get("maxHeight") or {}).get("description")
+        fa = (a.get("firstHeight") or {}).get("arrivalTime")
+        out.append(dict(
+            id=f"jma-ts-{a['name']}-{t}", group="ts:" + a["name"], type="tsunami", time=t,
+            lat=loc[0], lon=loc[1], pref=loc[2], title=f"{g[1]} · {a['name']}", place=a["name"],
+            severity=g[2], source="JMA via P2PQuake", url="https://www.jma.go.jp/bosai/map.html#contents=tsunami",
+            desc="\n".join(x for x in [g[0], f"Expected height: {mh}" if mh else "",
+                                         f"First wave: {fa}" if fa else ("Arrival imminent" if a.get("immediate") else "")] if x)))
+    names = set(TSUNAMI_AREAS) | {a["name"] for r in d for a in r.get("areas") or []}
+    out.extend(dict(_clear=True, group="ts:" + n) for n in sorted(names - active))
     return out
 
 
@@ -337,7 +346,7 @@ def run_once():
             evs = fn()
             merge(store, evs)
             ok += 1
-            print(f"  ✓ {name:32s} {len(evs):4d} items")
+            print(f"  ✓ {name:32s} {sum(not e.get('_clear') for e in evs):4d} items")
         except Exception as ex:  # noqa: BLE001 - report and continue with other feeds
             print(f"  ✗ {name:32s} {type(ex).__name__}: {ex}")
     cutoff = ms(dt.datetime.now(dt.timezone.utc)) - KEEP_DAYS * 86400e3

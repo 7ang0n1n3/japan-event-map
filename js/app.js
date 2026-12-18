@@ -122,7 +122,7 @@
       try {
         const evs = await src.fetch();
         const n = merge(evs);
-        state.status[src.id] = { state: 'ok', msg: `${evs.length} items`, at: Date.now() };
+        state.status[src.id] = { state: 'ok', msg: `${evs.filter((e) => !e._clear).length} items`, at: Date.now() };
         return n;
       } catch (err) {
         state.status[src.id] = { state: 'err', msg: err.message || 'failed', at: Date.now() };

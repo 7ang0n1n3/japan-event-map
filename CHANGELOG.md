@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.1 (2026-12-19)
+
+### Fixed
+
+- Mark tsunami warnings and advisories as lifted when JMA cancels them. Before, they stayed active, and lifted areas from older bulletins could reappear as active.
+- Show tsunami alerts for the Okhotsk Sea coast of Hokkaido. The app used to drop them.
+- Place each tsunami forecast area on its own stretch of coast. Before, areas were placed at the center of their prefecture, so Hokkaido's five coastal areas stacked on one inland point.
+- Read tsunami bulletins from P2PQuake's tsunami archive, which keeps the latest bulletin even when no tsunami has occurred recently.
+- Leave lifted alerts out of each source's item count.
+
 ## 1.0.0 (2026-12-18)
 
 ### Added

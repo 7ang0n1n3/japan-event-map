@@ -81,7 +81,7 @@ Replace the example time with a recent date before import. Use ISO 8601 with a t
 
 **Export** saves all stored events as JSON, including records hidden by filters. The app removes records older than 35 days except those marked `Manual`. **Clear all** clears browser records. Reloading can restore events from the snapshot and feeds.
 
-See the [changelog](CHANGELOG.md) for changes in version 1.0.0.
+See the [changelog](CHANGELOG.md) for changes in version 1.0.1.
 
 ## Project files
 
@@ -94,6 +94,7 @@ js/app.js             state, filtering, sidebar, timeline, import/export
 data/japan-geo.js     simplified prefecture outlines (from github.com/dataofjapan/land)
 data/world-geo.js     simplified country outlines, Pacific-centred (Natural Earth 1:50m, public domain)
 data/region.js        the "Japan region" polygon used to filter events
+data/tsunami-areas.js coastal points for JMA tsunami forecast areas
 data/events.js        offline snapshot written by tools/ingest.py
 tools/ingest.py       feed ingester and optional static server (stdlib only)
 tools/build_geo.py    regenerates japan-geo.js from a full-resolution GeoJSON

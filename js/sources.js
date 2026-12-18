@@ -41,18 +41,13 @@
     return s;
   }
 
-  // Tsunami forecast areas that are islands / bays get their own coordinates.
-  const SPECIAL_PLACES = [
-    ['伊豆諸島', 34.05, 139.45, 13], ['小笠原', 27.1, 142.2, 13], ['東京湾', 35.5, 139.85, 13],
-    ['相模湾', 35.2, 139.4, 14], ['伊勢・三河湾', 34.75, 136.85, 23], ['淡路島', 34.3, 134.8, 28],
-    ['種子島', 30.5, 130.8, 46], ['奄美', 28.3, 129.5, 46], ['トカラ', 29.5, 129.7, 46],
-    ['沖縄本島', 26.4, 127.85, 47], ['大東島', 25.85, 131.25, 47], ['宮古島', 24.6, 125.2, 47], ['八重山', 24.4, 124.15, 47],
-    ['有明', 32.9, 130.35, 43], ['八代海', 32.5, 130.5, 43], ['陸奥湾', 41.0, 140.9, 2], ['佐渡', 38.0, 138.4, 15],
-    ['隠岐', 36.2, 133.3, 32], ['壱岐', 33.8, 129.7, 42], ['対馬', 34.4, 129.3, 42], ['五島', 32.8, 128.8, 42],
-  ];
+  // JMA tsunami forecast areas -> coastal point (data/tsunami-areas.js, shared with tools/ingest.py).
+  const TSUNAMI_AREAS = window.JAPAN_TSUNAMI_AREAS || {};
   function placeLookup(name) {
     if (!name) return null;
-    for (const [key, lat, lon, pref] of SPECIAL_PLACES) if (name.includes(key)) return { lat, lon, pref };
+    const a = TSUNAMI_AREAS[name];
+    if (a) return { lat: a[0], lon: a[1], pref: a[2] };
+    // Fallback for a name missing from the table: centre of the prefecture it starts with.
     for (const p of PREFS) {
       const base = p.ja === '北海道' ? '北海道' : p.ja.replace(/[都府県]$/, '');
       if (name.startsWith(base)) return { lat: p.c[1], lon: p.c[0], pref: p.id };
@@ -126,27 +121,8 @@
     {
       id: 'p2p-tsunami', name: 'JMA tsunami (P2PQuake)', types: ['tsunami'],
       async fetch() {
-        const d = await getJSON('https://api.p2pquake.net/v2/history?codes=552&limit=20');
-        const out = [], seen = new Set();
-        const G = { MajorWarning: ['大津波警報', 'Major tsunami warning', 5], Warning: ['津波警報', 'Tsunami warning', 4], Watch: ['津波注意報', 'Tsunami advisory', 2], Unknown: ['津波情報', 'Tsunami info', 1] };
-        for (const r of d) {
-          if (r.cancelled || !r.areas) continue;
-          const t = jst(r.issue && r.issue.time ? r.issue.time : r.time);
-          for (const a of r.areas) {
-            if (seen.has(a.name)) continue; seen.add(a.name); // newest bulletin per area wins
-            const loc = placeLookup(a.name); if (!loc) continue;
-            const g = G[a.grade] || G.Unknown;
-            const hgt = a.maxHeight && a.maxHeight.description ? `Expected height: ${a.maxHeight.description}` : '';
-            const arr = a.firstHeight && a.firstHeight.arrivalTime ? `First wave: ${a.firstHeight.arrivalTime}` : (a.immediate ? 'Arrival imminent' : '');
-            out.push({
-              id: 'jma-ts-' + a.name + '-' + t, group: 'ts:' + a.name, type: 'tsunami', time: t,
-              lat: loc.lat, lon: loc.lon, pref: loc.pref,
-              title: `${g[1]} · ${a.name}`, place: a.name, severity: g[2], source: 'JMA via P2PQuake',
-              url: 'https://www.jma.go.jp/bosai/map.html#contents=tsunami', desc: [g[0], hgt, arr].filter(Boolean).join('\n'),
-            });
-          }
-        }
-        return out;
+        // /v2/jma/tsunami keeps past bulletins; /v2/history only holds the last few days.
+        return parseTsunami(await getJSON('https://api.p2pquake.net/v2/jma/tsunami?limit=10'));
       },
     },
     {
@@ -211,6 +187,39 @@
     return out;
   }
 
+  // Each JMA tsunami bulletin lists every area under a warning or advisory at that moment,
+  // and a cancelled bulletin (no areas) lifts them all. So only the newest bulletin counts:
+  // its areas become events, and every other area is marked as lifted.
+  const TSUNAMI_GRADE = { MajorWarning: ['大津波警報', 'Major tsunami warning', 5], Warning: ['津波警報', 'Tsunami warning', 4], Watch: ['津波注意報', 'Tsunami advisory', 2], Unknown: ['津波情報', 'Tsunami info', 1] };
+  function parseTsunami(d) {
+    const issued = (r) => jst(r.issue && r.issue.time ? r.issue.time : r.time);
+    const latest = (d || []).reduce((m, r) => (!m || issued(r) > issued(m) ? r : m), null);
+    if (!latest) return []; // no bulletins at all: nothing to go on, change nothing
+    const out = [], active = new Set();
+    if (!latest.cancelled) {
+      const t = issued(latest);
+      for (const a of latest.areas || []) {
+        if (active.has(a.name)) continue;
+        const loc = placeLookup(a.name);
+        if (!loc) { console.warn('Tsunami area has no location:', a.name); continue; }
+        active.add(a.name);
+        const g = TSUNAMI_GRADE[a.grade] || TSUNAMI_GRADE.Unknown;
+        const hgt = a.maxHeight && a.maxHeight.description ? `Expected height: ${a.maxHeight.description}` : '';
+        const arr = a.firstHeight && a.firstHeight.arrivalTime ? `First wave: ${a.firstHeight.arrivalTime}` : (a.immediate ? 'Arrival imminent' : '');
+        out.push({
+          id: 'jma-ts-' + a.name + '-' + t, group: 'ts:' + a.name, type: 'tsunami', time: t,
+          lat: loc.lat, lon: loc.lon, pref: loc.pref,
+          title: `${g[1]} · ${a.name}`, place: a.name, severity: g[2], source: 'JMA via P2PQuake',
+          url: 'https://www.jma.go.jp/bosai/map.html#contents=tsunami', desc: [g[0], hgt, arr].filter(Boolean).join('\n'),
+        });
+      }
+    }
+    const names = new Set(Object.keys(TSUNAMI_AREAS));
+    for (const r of d) for (const a of r.areas || []) names.add(a.name);
+    for (const n of names) if (!active.has(n)) out.push({ _clear: true, group: 'ts:' + n });
+    return out;
+  }
+
   function parseOpenMeteo(arr) {
     const out = [];
     arr.forEach((loc, i) => {
@@ -251,5 +260,5 @@
     return out;
   }
 
-  window.Sources = { list: sources, placeLookup, prefCentre, quakeSeverity, parseJmaWarnings, parseOpenMeteo, parseGdacs };
+  window.Sources = { list: sources, placeLookup, prefCentre, quakeSeverity, parseTsunami, parseJmaWarnings, parseOpenMeteo, parseGdacs };
 })();
