@@ -10,9 +10,15 @@ Both screenshots use the app’s built-in demo data. All events marked `[Demo]` 
 
 ## Run locally
 
-Open `index.html` in a browser. The included snapshot starts empty. To try the map offline, open **Data sources** at the bottom of the sidebar and select **Load demo data**. Select **72h** to reproduce the overview. Use **Remove demo data** to keep only your other records.
+You can open the HTML file directly or run a local server with Python 3. Both options use the same map.
 
-For automatic snapshots, run this command from the project folder with Python 3. The script uses only the standard library.
+### Option 1. Open the HTML file
+
+Double-click `index.html` in the project folder to open it in your browser. Keep the other files and folders alongside it. You don’t need Python or a web server.
+
+### Option 2. Run with Python
+
+For automatic snapshots, run this command from the project folder. The script uses only the Python 3 standard library.
 
 ```bash
 python3 tools/ingest.py --loop 300 --serve 8000
@@ -20,9 +26,13 @@ python3 tools/ingest.py --loop 300 --serve 8000
 
 Open [the local map](http://127.0.0.1:8000/). Press Ctrl+C in the terminal to stop the server.
 
-The Python tool requests feeds every five minutes and writes `data/events.js`. It can reach feeds that the browser blocks because of cross-origin restrictions. Reload the page to read a new snapshot. The browser also requests feeds directly every two minutes while the page is visible. Open **Data sources** to see which requests succeeded.
+The Python tool requests feeds every five minutes and writes `data/events.js`. It can reach feeds that the browser blocks because of cross-origin restrictions. Reload the page to read a new snapshot.
 
-### Offline use
+### Live data and offline use
+
+With either option, the browser requests feeds directly every two minutes while the page is visible. Open **Data sources** to see which requests succeeded.
+
+The included snapshot starts empty. To try the map offline, open **Data sources** at the bottom of the sidebar and select **Load demo data**. Select **72h** to reproduce the overview. Use **Remove demo data** to keep only your other records.
 
 On localhost or HTTPS, the browser’s service worker saves the app files after the first successful installation. Use the same browser and address to reopen the map offline. Saved events can be out of date.
 
