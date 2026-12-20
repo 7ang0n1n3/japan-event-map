@@ -2,8 +2,8 @@
 """Fetch earthquake / tsunami / weather / disaster feeds for Japan and write an
 offline snapshot to data/events.js, which the web app loads at start-up.
 
-Runs server-side, so it can reach feeds that browsers block with CORS
-(e.g. JMA weather warnings). Standard library only.
+Runs server-side, so it can reach feeds that a browser cannot (CORS,
+blocked networks) and keep a snapshot for offline use. Standard library only.
 
   python3 tools/ingest.py                 # one-off update
   python3 tools/ingest.py --loop 300      # update every 5 minutes
@@ -99,18 +99,25 @@ def place_lookup(name):
     return None
 
 
+# JMA warning codes, as used since JMA's warning system changed on 2026-05-28 (mirrors js/sources.js).
+# Level: 1 minor advisory, 2 advisory (Lv2), 3 warning (Lv3), 4 danger warning (Lv4), 5 emergency warning (Lv5).
 JMA_WARN = {
-    "02": ("暴風雪警報", "Blizzard warning", 3), "03": ("大雨警報", "Heavy rain warning", 3), "04": ("洪水警報", "Flood warning", 3),
-    "05": ("暴風警報", "Storm warning", 3), "06": ("大雪警報", "Heavy snow warning", 3), "07": ("波浪警報", "High wave warning", 3),
-    "08": ("高潮警報", "Storm surge warning", 3), "10": ("大雨注意報", "Heavy rain advisory", 1), "12": ("大雪注意報", "Heavy snow advisory", 1),
-    "13": ("風雪注意報", "Wind & snow advisory", 1), "14": ("雷注意報", "Thunder advisory", 1), "15": ("強風注意報", "Strong wind advisory", 1),
-    "16": ("波浪注意報", "High wave advisory", 1), "17": ("融雪注意報", "Snowmelt advisory", 1), "18": ("洪水注意報", "Flood advisory", 1),
-    "19": ("高潮注意報", "Storm surge advisory", 1), "20": ("濃霧注意報", "Dense fog advisory", 1), "21": ("乾燥注意報", "Dry air advisory", 1),
-    "22": ("なだれ注意報", "Avalanche advisory", 1), "23": ("低温注意報", "Low temperature advisory", 1), "24": ("霜注意報", "Frost advisory", 1),
-    "25": ("着氷注意報", "Icing advisory", 1), "26": ("着雪注意報", "Snow accretion advisory", 1), "27": ("その他の注意報", "Other advisory", 1),
-    "32": ("暴風雪特別警報", "Blizzard EMERGENCY", 5), "33": ("大雨特別警報", "Heavy rain EMERGENCY", 5), "35": ("暴風特別警報", "Storm EMERGENCY", 5),
-    "36": ("大雪特別警報", "Heavy snow EMERGENCY", 5), "37": ("波浪特別警報", "High wave EMERGENCY", 5), "38": ("高潮特別警報", "Storm surge EMERGENCY", 5),
+    "10": ("大雨注意報", "Heavy rain advisory (Lv2)", 2), "03": ("大雨警報", "Heavy rain warning (Lv3)", 3),
+    "43": ("大雨危険警報", "Heavy rain danger warning (Lv4)", 4), "33": ("大雨特別警報", "Heavy rain EMERGENCY (Lv5)", 5),
+    "29": ("土砂災害注意報", "Landslide advisory (Lv2)", 2), "09": ("土砂災害警報", "Landslide warning (Lv3)", 3),
+    "49": ("土砂災害危険警報", "Landslide danger warning (Lv4)", 4), "39": ("土砂災害特別警報", "Landslide EMERGENCY (Lv5)", 5),
+    "19": ("高潮注意報", "Storm surge advisory (Lv2)", 2), "08": ("高潮警報", "Storm surge warning (Lv3)", 3),
+    "48": ("高潮危険警報", "Storm surge danger warning (Lv4)", 4), "38": ("高潮特別警報", "Storm surge EMERGENCY (Lv5)", 5),
+    "15": ("強風注意報", "Strong wind advisory", 2), "05": ("暴風警報", "Storm warning", 3), "35": ("暴風特別警報", "Storm EMERGENCY", 5),
+    "13": ("風雪注意報", "Wind & snow advisory", 2), "02": ("暴風雪警報", "Blizzard warning", 3), "32": ("暴風雪特別警報", "Blizzard EMERGENCY", 5),
+    "12": ("大雪注意報", "Heavy snow advisory", 2), "06": ("大雪警報", "Heavy snow warning", 3), "36": ("大雪特別警報", "Heavy snow EMERGENCY", 5),
+    "16": ("波浪注意報", "High wave advisory", 2), "07": ("波浪警報", "High wave warning", 3), "37": ("波浪特別警報", "High wave EMERGENCY", 5),
+    "14": ("雷注意報", "Thunder advisory", 1), "17": ("融雪注意報", "Snowmelt advisory", 1), "20": ("濃霧注意報", "Dense fog advisory", 1),
+    "21": ("乾燥注意報", "Dry air advisory", 1), "22": ("なだれ注意報", "Avalanche advisory", 1), "23": ("低温注意報", "Low temperature advisory", 1),
+    "24": ("霜注意報", "Frost advisory", 1), "25": ("着氷注意報", "Icing advisory", 1), "26": ("着雪注意報", "Snow accretion advisory", 1),
 }
+# The pre-2026-05-28 feed still answers but froze at the switch: treat an old newest bulletin as a failure.
+JMA_STALE_MS = 48 * 3600e3
 
 
 # ---------------------------------------------------------------- sources
@@ -205,39 +212,50 @@ def parse_tsunami(d):
 
 
 def src_jma_warnings():
+    d = get_json("https://www.jma.go.jp/bosai/warning/data/r8/map.json")
+    newest = max((iso_ms(r["reportDatetime"]) for r in d if r.get("reportDatetime")), default=0)
+    if ms(dt.datetime.now(dt.timezone.utc)) - newest > JMA_STALE_MS:
+        when = dt.datetime.fromtimestamp(newest / 1000, dt.timezone.utc).date() if newest else "missing"
+        raise RuntimeError(f"stale feed, newest bulletin {when}")
+    return parse_jma_warnings(d)
+
+
+def parse_jma_warnings(d):
+    """One bulletin per forecast office and bulletin type, each the latest of its kind, so the
+    active codes of a prefecture are everything currently issued or continued across them."""
     by_pref = {}
-    for office in get_json("https://www.jma.go.jp/bosai/warning/data/warning/map.json"):
-        t = iso_ms(office["reportDatetime"])
-        for at in office.get("areaTypes", []):
-            for area in at.get("areas", []):
-                try:
-                    pref = int(str(area["code"])[:2])
-                except ValueError:
-                    continue
-                if pref not in PREF:
-                    continue
-                rec = by_pref.setdefault(pref, {"t": 0, "codes": set()})
-                rec["t"] = max(rec["t"], t)
-                for w in area.get("warnings", []):
-                    st = w.get("status") or ""
-                    if w.get("code") and st and not re.search("解除|発表警報・注意報はなし", st):
-                        rec["codes"].add(w["code"])
+    for rep in d:
+        t = iso_ms(rep["reportDatetime"]) if rep.get("reportDatetime") else 0
+        w = rep.get("warning") or {}
+        for it in (w.get("class10Items") or []) + (w.get("class20Items") or []):
+            try:
+                pref = int(str(it["areaCode"])[:2])
+            except (KeyError, ValueError):
+                continue
+            if pref not in PREF:
+                continue
+            rec = by_pref.setdefault(pref, {"t": 0, "codes": set()})
+            rec["t"] = max(rec["t"], t)
+            for k in it.get("kinds", []):
+                st = k.get("status") or ""
+                if k.get("code") and st and not re.search("解除|発表警報・注意報はなし", st):
+                    rec["codes"].add(k["code"])
     out = []
     for pref, rec in by_pref.items():
-        items = [JMA_WARN.get(c, (f"警報等 {c}", f"Warning code {c}", 2)) for c in rec["codes"]]
-        level = max([i[2] for i in items], default=0)
         p = PREF[pref]
         base = dict(group=f"wx:jma:{pref}", type="weather", lat=p["c"][1], lon=p["c"][0], pref=pref,
                     source="JMA", url="https://www.jma.go.jp/bosai/warning/")
-        if level < 3:
+        if not rec["codes"]:
             out.append(dict(base, id=f"jma-wx-{pref}-clear", _clear=True, time=rec["t"]))
             continue
-        items.sort(key=lambda i: -i[2])
-        warns = [i for i in items if i[2] >= 3]
+        items = sorted((JMA_WARN.get(c, (f"警報等 {c}", f"Warning code {c}", 2)) for c in sorted(rec["codes"])), key=lambda i: -i[2])
+        level, warns = items[0][2], [i for i in items if i[2] >= 3]
+        head = warns or items  # name the warnings; advisories only if there are none
         out.append(dict(
             base, id=f"jma-wx-{pref}-" + "".join(sorted(rec["codes"])), time=rec["t"],
-            title=f"{warns[0][1]}{' +%d' % (len(warns) - 1) if len(warns) > 1 else ''} · {p['en']}",
-            place=f"{p['en']} {p['ja']}", severity=5 if level >= 5 else 4 if len(warns) > 2 else 3,
+            title=f"{head[0][1]}{' +%d' % (len(head) - 1) if len(head) > 1 else ''} · {p['en']}",
+            place=f"{p['en']} {p['ja']}", severity=level if level != 3 else 4 if len(warns) > 2 else 3,
+            advisory=True if level < 3 else None,
             desc="\n".join(f"{i[0]}  {i[1]}" for i in items)))
     return out
 

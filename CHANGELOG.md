@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.2 (2026-12-20)
+
+### Fixed
+
+- Show JMA weather warnings again. JMA froze the old warnings feed when it switched to its new warning system on 28 May 2026, so the map has shown no weather warnings since then. The app now reads the new feed and recognizes the new level 4 danger warnings (危険警報) and landslide alerts.
+- Report the JMA weather source as stale when its newest bulletin is more than 48 hours old, instead of showing it as working with no warnings.
+
+### Added
+
+- Show weather advisories (注意報), such as heavy snow and strong wind advisories, as low-severity markers. Clear **Show weather advisories** under **Event types** to hide them.
+
 ## 1.0.1 (2026-12-19)
 
 ### Fixed

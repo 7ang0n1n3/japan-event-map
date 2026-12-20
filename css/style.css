@@ -197,6 +197,8 @@ kbd {
 
 /* Type cards */
 .types { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.check { display: flex; align-items: center; gap: 6px; margin-top: 8px; cursor: pointer; }
+.check input { margin: 0; accent-color: var(--accent); }
 .type {
   --c: var(--accent);
   position: relative; display: grid; align-items: center; gap: 3px 5px;

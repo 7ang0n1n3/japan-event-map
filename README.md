@@ -1,6 +1,6 @@
 # Japan Events Map
 
-Explore earthquakes, tsunami advisories, weather warnings, typhoons, volcanic activity and local events across Japan. Select a marker to see its source, location and time in Japan Standard Time (JST).
+Explore earthquakes, tsunami advisories, weather warnings and advisories, typhoons, volcanic activity and local events across Japan. Select a marker to see its source, location and time in Japan Standard Time (JST).
 
 The map runs in a browser with no build step. It includes prefecture and world outlines, so it can draw the map without a network connection. Events depend on the available feeds and saved data. An empty map does not mean that there are no active warnings.
 
@@ -62,9 +62,11 @@ The dashed line marks an approximate monitoring area. Both the browser and the P
 | --- | --- |
 | Japan Meteorological Agency (JMA) via P2PQuake | Earthquake magnitude, local shaking intensity (shindo), tsunami warnings and advisories |
 | USGS | Earthquakes of magnitude 2.5 and above |
-| JMA weather feed | Prefecture warnings at warning level or above |
+| JMA weather feed | Weather warnings and advisories in force, one marker per prefecture. Uses the warning levels JMA introduced on 28 May 2026 |
 | Open-Meteo | Model estimates of severe conditions at 47 prefecture centers |
 | GDACS | Typhoons, volcanic activity and floods |
+
+Each weather marker sits at the center of its prefecture and lists every warning and advisory in force anywhere in it. For example, a high wave warning for the Izu Islands appears on the Tokyo marker. Under **Event types**, clear **Show weather advisories (注意報)** to keep only prefectures with a warning (level 3 or above). If the newest JMA bulletin is more than 48 hours old, **Data sources** reports the feed as stale instead of showing no warnings.
 
 If a JMA and a USGS earthquake differ by less than 90 seconds and less than 1.5° on each axis, the app keeps the JMA record. This approximation can merge distinct earthquakes close together in time and space.
 
@@ -81,7 +83,7 @@ Replace the example time with a recent date before import. Use ISO 8601 with a t
 
 **Export** saves all stored events as JSON, including records hidden by filters. The app removes records older than 35 days except those marked `Manual`. **Clear all** clears browser records. Reloading can restore events from the snapshot and feeds.
 
-See the [changelog](CHANGELOG.md) for changes in version 1.0.1.
+See the [changelog](CHANGELOG.md) for changes in version 1.0.2.
 
 ## Project files
 

@@ -24,7 +24,7 @@
   const COLOR = Object.fromEntries(TYPE_IDS.map((t) => [t, css.getPropertyValue('--c-' + t).trim()]));
 
   /* ---------------- state ---------------- */
-  const prefs = Object.assign({ range: '24h', types: Object.fromEntries(TYPE_IDS.map((t) => [t, true])), sort: 'time' }, readLS(LS_PREFS, {}));
+  const prefs = Object.assign({ range: '24h', types: Object.fromEntries(TYPE_IDS.map((t) => [t, true])), sort: 'time', advisories: true }, readLS(LS_PREFS, {}));
   const meta = Object.assign({ lastUpdated: 0 }, readLS(LS_META, {}));
   const state = { events: new Map(), selected: null, query: '', addMode: false, pending: null, status: {} };
 
@@ -164,9 +164,10 @@
     const q = state.query;
     return [e.title, e.place, e.source, e.desc, e.intensity && 'shindo ' + e.intensity].some((v) => v && String(v).toLowerCase().includes(q));
   }
+  const shown = (e) => prefs.advisories || !e.advisory; // JMA advisory-only weather alerts can be hidden
   function visibleEvents() {
     const now = Date.now();
-    return [...state.events.values()].filter((e) => prefs.types[e.type] && inRange(e, now) && matches(e));
+    return [...state.events.values()].filter((e) => prefs.types[e.type] && shown(e) && inRange(e, now) && matches(e));
   }
 
   /* ---------------- map ---------------- */
@@ -215,7 +216,7 @@
   /* ---------------- rendering ---------------- */
   function render() {
     const now = Date.now();
-    const rangeEvents = [...state.events.values()].filter((e) => inRange(e, now) && matches(e));
+    const rangeEvents = [...state.events.values()].filter((e) => shown(e) && inRange(e, now) && matches(e));
     const visible = rangeEvents.filter((e) => prefs.types[e.type]);
     renderTypes(rangeEvents);
     renderList(visible);
@@ -582,6 +583,8 @@
     savePrefs(); render();
   });
   $('#types-all').addEventListener('click', () => { TYPE_IDS.forEach((x) => (prefs.types[x] = true)); savePrefs(); render(); });
+  $('#show-advisories').checked = prefs.advisories;
+  $('#show-advisories').addEventListener('change', (e) => { prefs.advisories = e.target.checked; savePrefs(); render(); });
   $('#list').addEventListener('click', (e) => { const it = e.target.closest('.item'); if (it) { select(it.dataset.id, true); closeMobileSidebar(); } });
   let qTimer = 0;
   $('#search').addEventListener('input', (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => { state.query = e.target.value.trim().toLowerCase(); render(); }, 120); });
